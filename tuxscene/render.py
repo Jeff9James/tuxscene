@@ -10,9 +10,22 @@ from PIL import Image, ImageDraw, ImageFont
 from . import brushes as brush_mod
 from .assets import AssetError, list_fonts, list_stamps, data_dir, home_dir
 from .effects import COLOR_PARAMS, apply_effect, validate_effect
+from .engine import Canvas, Pen, do_polygon, do_shape
 from .scene import Scene, SceneError
 
 STAMP_REFERENCE_WIDTH = 608  # Tux Paint sizes stamps for a 608x472 canvas
+
+# Tux Paint's own default brush is aa_round_03, the first file in brushes/, which is a
+# 3x3 hard dot. tuxscene defaults to a soft brush instead so a scene that names no
+# brush reads as paint; name brush=aa_round_03 for exactly what Tux Paint starts with.
+DEFAULT_BRUSH = "aa_round_fuzz"
+SHAPE_BRUSH = "aa_round_03"  # SHAPE_BRUSH_NAME, tuxpaint.c:1935: the Shape tool's brush
+
+# do_shape() geometry, from shapes.h: sides, initial angle, star valley percentage.
+SHAPE_GEOMETRY = {
+    "rect": {"sides": 4, "init_ang": 45.0, "valley": 100},
+    "ellipse": {"sides": 72, "init_ang": 0.0, "valley": 100},
+}
 
 
 def _resolve_stamp(name: str, data: Path, home: Path) -> dict:
@@ -68,6 +81,20 @@ def _load_stamp_image(entry: dict | None, image_path: str | None) -> Image.Image
     return im
 
 
+def _pen_brush(name: str, data_path: Path, home_path: Path, need_data) -> brush_mod.Brush:
+    """Load the brush a directive names, falling back to a built-in soft brush only
+    when the scene named none and Tux Paint's data directory is missing."""
+    try:
+        return brush_mod.load_brush(name, data_path, home_path)
+    except AssetError:
+        if name == DEFAULT_BRUSH:
+            return brush_mod.builtin_soft()
+        if name == SHAPE_BRUSH:
+            return brush_mod.builtin_shape_brush()
+        need_data(f"brush {name!r}")
+        raise
+
+
 def render(scene: Scene, *, data: str | None = None, home: str | None = None) -> tuple[Image.Image, dict]:
     """Draw the scene. Returns the image and a per-command summary."""
     try:
@@ -101,7 +128,9 @@ def render(scene: Scene, *, data: str | None = None, home: str | None = None) ->
         background_rgb = tuple(scene.background["color"])
         canvas = Image.new("RGB", (width, height), background_rgb)
 
-    canvas = canvas.convert("RGBA")
+    surface = Canvas(width, height, background_rgb)
+    surface.replace(canvas.convert("RGBA"))
+    canvas = surface
     summary = {"size": [width, height], "background": list(background_rgb), "ops": [],
                "stamps": [], "brushes": [], "fonts": [], "effects": []}
 
@@ -110,17 +139,16 @@ def render(scene: Scene, *, data: str | None = None, home: str | None = None) ->
         line = entry["line"]
         try:
             if cmd == "stroke":
-                if entry["brush"]:
-                    need_data(f"brush {entry['brush']!r}")
-                    brush = brush_mod.load_brush(entry["brush"], data_path, home_path)
-                    summary["brushes"].append(brush.name)
-                else:
-                    brush = brush_mod.solid_round(int(entry["width"]))
-                placed = brush_mod.stroke(
-                    canvas, brush, entry["points"], entry["color"], int(entry["width"]),
-                    opacity=entry["opacity"], spacing=entry["spacing"], seed=entry["seed"])
+                brush = _pen_brush(entry["brush"] or DEFAULT_BRUSH, data_path, home_path,
+                                   need_data)
+                summary["brushes"].append(brush.name)
+                pen = Pen(brush, entry["color"], width=entry["width"],
+                          opacity=entry["opacity"], spacing=entry["spacing"],
+                          seed=entry["seed"])
+                placed = pen.stroke(canvas, entry["points"])
                 summary["ops"].append({"cmd": "stroke", "line": line, "points": len(entry["points"]),
-                                       "impressions": placed, "brush": brush.name})
+                                       "impressions": placed, "brush": brush.name,
+                                       "spacing": pen.spacing})
 
             elif cmd == "stamp":
                 if entry["name"]:
@@ -145,7 +173,8 @@ def render(scene: Scene, *, data: str | None = None, home: str | None = None) ->
                         im = solid
                     else:
                         im = brush_mod.tint_shape(im, entry["color"])
-                canvas.paste(im, (round(entry["x"] - im.width / 2), round(entry["y"] - im.height / 2)), im)
+                surface.composite(im, round(entry["x"] - im.width / 2),
+                                  round(entry["y"] - im.height / 2))
                 summary["ops"].append({"cmd": "stamp", "line": line,
                                        "name": entry["name"] or entry["image"],
                                        "placed_size": [im.width, im.height]})
@@ -157,38 +186,42 @@ def render(scene: Scene, *, data: str | None = None, home: str | None = None) ->
                 font_path, font_label = _resolve_font(entry["font"], entry["bold"],
                                                       entry["italic"], data_path, home_path)
                 font = ImageFont.truetype(font_path, int(entry["size"]))
-                draw = ImageDraw.Draw(canvas)
+                text_image = canvas.to_image()
+                draw = ImageDraw.Draw(text_image)
                 text = entry["text"].replace("\\n", "\n")
                 draw.multiline_text((entry["x"], entry["y"]), text, font=font,
                                     fill=(*entry["color"], 255), spacing=4)
+                surface.replace(text_image)
                 summary["ops"].append({"cmd": "text", "line": line, "chars": len(text),
                                        "font": font_label, "size": entry["size"]})
                 summary["fonts"].append(font_label)
 
             elif cmd == "fill":
-                ImageDraw.floodfill(canvas, (int(entry["x"]), int(entry["y"])),
+                # Tux Paint's Fill tool floods one flat colour (draw_brush_fill_single).
+                filled = canvas.to_image()
+                ImageDraw.floodfill(filled, (int(entry["x"]), int(entry["y"])),
                                     (*entry["color"], 255), thresh=24)
+                surface.replace(filled)
                 summary["ops"].append({"cmd": "fill", "line": line, "color": list(entry["color"])})
 
             elif cmd == "shape":
-                draw = ImageDraw.Draw(canvas)
-                color = (*entry["color"], 255)
-                if entry["kind"] == "rect":
-                    draw.rectangle(entry["box"], fill=color if entry["filled"] else None,
-                                   outline=None if entry["filled"] else color,
-                                   width=int(entry["width"]))
-                elif entry["kind"] == "ellipse":
-                    draw.ellipse(entry["box"], fill=color if entry["filled"] else None,
-                                 outline=None if entry["filled"] else color,
-                                 width=int(entry["width"]))
+                # Every mark a shape makes is a brush impression: the outline is walked
+                # with the brush and the fill is the radius fill, as in do_shape().
+                brush = _pen_brush(entry["brush"] or SHAPE_BRUSH, data_path, home_path,
+                                   need_data)
+                pen = Pen(brush, entry["color"], width=entry["width"],
+                          opacity=entry["opacity"], spacing=entry["spacing"])
+                if entry["kind"] == "polygon":
+                    detail = do_polygon(pen, canvas, entry["points"], entry["filled"])
                 else:
-                    pts = [tuple(p) for p in entry["points"]]
-                    if entry["filled"]:
-                        draw.polygon(pts, fill=color)
-                    else:
-                        draw.line(pts + [pts[0]], fill=color, width=int(entry["width"]),
-                                  joint="curve")
-                summary["ops"].append({"cmd": "shape", "line": line, "kind": entry["kind"]})
+                    geometry = SHAPE_GEOMETRY[entry["kind"]]
+                    x1, y1, x2, y2 = entry["box"]
+                    detail = do_shape(pen, canvas, x1, y1, x2, y2, filled=entry["filled"],
+                                      **geometry)
+                summary["brushes"].append(brush.name)
+                summary["ops"].append({"cmd": "shape", "line": line, "kind": entry["kind"],
+                                       "brush": brush.name, "filled": entry["filled"],
+                                       "impressions": detail["impressions"]})
 
             elif cmd == "effect":
                 options = {}
@@ -201,8 +234,8 @@ def render(scene: Scene, *, data: str | None = None, home: str | None = None) ->
                         except ValueError:
                             raise SceneError(f"effect option {key} must be a number, got {value!r}",
                                              line, "scene")
-                canvas = apply_effect(canvas, entry["name"], options, entry["region"],
-                                      background_rgb)
+                surface.replace(apply_effect(canvas.to_image(), entry["name"], options,
+                                             entry["region"], background_rgb))
                 summary["ops"].append({"cmd": "effect", "line": line, "name": entry["name"]})
                 summary["effects"].append(entry["name"])
 
@@ -216,7 +249,7 @@ def render(scene: Scene, *, data: str | None = None, home: str | None = None) ->
         except Exception as exc:
             raise SceneError(f"{cmd} failed: {exc}", line, "scene")
 
-    return canvas.convert("RGB"), summary
+    return canvas.to_image().convert("RGB"), summary
 
 
 def render_file(path: str | Path, out: str | Path | None = None, *,

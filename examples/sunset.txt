@@ -1,11 +1,38 @@
-# Sunset over water: shapes, a brush stroke, a stamp, text, and one effect.
+# Sunset over water. Thick impasto passes for the sky, the Shape tool's ellipse for the
+# sun, water_still streaks for the sea, a stamp, text, and one effect over everything.
 size 800x500
-palette sky=#f6b352 sun=#e8552d ink=#1b1b1f water=#27405e
+palette glow=#f6b352 rose=#e2793d sea=#2b4a63 deep=#1b3448 ink=#2a2622 sun=#f7d98a
 
 background #fdf6e3
-shape kind=rect box="0,300 800,500" color=water filled=on
-shape kind=ellipse box="300,120 500,320" color=sun filled=on
-stroke brush=aa_round_24 color=ink width=10 points="60,420 200,400 340,430 520,405 760,425"
-stamp name=blackcat x=650 y=360 scale=1.4
+
+# Sky. Each line is one drag of a thick brush and the marks stay visible: a Tux Paint
+# stroke is a row of brush impressions, not a filled band, so the passes overlap to
+# cover the canvas the way a hand would.
+stroke brush=impasto color=glow width=90 opacity=0.8 points="10,45 200,35 420,52 620,36 800,50"
+stroke brush=impasto color=glow width=90 opacity=0.75 points="10,95 220,84 430,102 640,86 800,100"
+stroke brush=impasto color=glow width=90 opacity=0.7 points="10,145 200,134 420,152 620,136 800,150"
+stroke brush=impasto color=glow width=90 opacity=0.65 points="10,195 220,184 430,202 640,186 800,200"
+stroke brush=impasto color=rose width=85 opacity=0.75 points="10,245 200,234 420,252 620,236 800,250"
+stroke brush=impasto color=rose width=85 opacity=0.7 points="10,295 220,284 430,302 640,286 800,300"
+
+# The sun, drawn the way Tux Paint's Shape tool draws: the outline is walked with the
+# shape brush, then the inside is filled from the rim inwards.
+shape kind=ellipse box="470,105 660,295" color=sun filled=on
+
+# Sea. Four overlapping water_still passes, then a darker swell along the bottom.
+stroke brush=water_still color=sea width=80 points="10,355 780,340"
+stroke brush=water_still color=sea width=80 points="10,395 780,380"
+stroke brush=water_still color=sea width=80 points="10,435 780,420"
+stroke brush=water_still color=sea width=80 points="10,470 780,458"
+stroke brush=water_still color=deep width=45 points="10,492 780,480"
+
+# The sun's reflection: short dabs of light, each one adding to the last.
+stroke brush=water_still color=sun width=26 opacity=0.8 spacing=12 points="565,330 560,360 575,395 565,430 570,465"
+stroke brush=water_still color=sun width=16 opacity=0.8 spacing=12 points="610,350 600,385 615,420 605,450"
+
+# One effect, over the whole picture so it leaves no seam, before anything sits on top.
+effect name=blur radius=1
+
+stamp name=vehicles/ship/sail_boat1 x=200 y=392 scale=0.11
+
 text text="tuxscene" x=40 y=40 size=64 font=FreeSansBold color=ink
-effect name=blur radius=2 region="0,280,800,40"

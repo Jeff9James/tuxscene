@@ -1,4 +1,6 @@
-"""Brush loading and the stroke engine.
+"""Loading Tux Paint brushes, and colouring them the way Tux Paint does.
+
+The stroke and shape engines live in engine.py, which ports Tux Paint's C.
 
 Tux Paint brush semantics, per tuxpaint.org/docs/en/html/EXTENDING.html:
   * the PNG's alpha channel is the shape;
@@ -39,6 +41,12 @@ class Brush:
     def frame_size(self) -> tuple[int, int]:
         return (self.sheet.width // self.frames, self.sheet.height)
 
+    @property
+    def cell_size(self) -> tuple[int, int]:
+        """The size of one impression: a directional brush holds a 3x3 compass grid."""
+        w, h = self.frame_size
+        return (w // 3, h) if self.directional else (w, h)
+
     def frame(self, index: int) -> Image.Image:
         w, h = self.frame_size
         i = index % self.frames
@@ -66,19 +74,34 @@ class Brush:
         return img
 
 
-def solid_round(size: int) -> Brush:
-    """Fallback brush: a filled circle, what Tux Paint's plainest round brush does."""
-    size = max(1, int(size))
+def builtin_soft(size: int = 24) -> Brush:
+    """A soft round brush, used when no Tux Paint data directory is available.
+
+    Tux Paint's plainest soft brush is aa_round_fuzz; this is the same shape of mark
+    (alpha falling off from the centre) so a scene with no brush= still reads as paint
+    rather than as a hard vector dot.
+    """
+    size = max(3, int(size))
     img = Image.new("RGBA", (size, size), (255, 255, 255, 0))
     px = img.load()
     c = (size - 1) / 2
     r = size / 2
     for y in range(size):
         for x in range(size):
-            d = math.hypot(x - c, y - c)
-            if d <= r:
-                px[x, y] = (255, 255, 255, 255)
-    return Brush(name="<solid round>", sheet=img)
+            d = math.hypot(x - c, y - c) / r
+            if d <= 1.0:
+                a = int(round(255 * (1.0 - d) ** 0.8))
+                px[x, y] = (255, 255, 255, a)
+    return Brush(name="<soft round>", sheet=img)
+
+
+def builtin_shape_brush() -> Brush:
+    """Tux Paint's shape brush, aa_round_03: a 3x3 opaque square.
+
+    Synthesised so a scene of shapes and solid strokes still renders on a machine with no
+    Tux Paint installed, and identical to the shipped file (which is 3x3, fully opaque).
+    """
+    return Brush(name="<shape brush>", sheet=Image.new("RGBA", (3, 3), (255, 255, 255, 255)))
 
 
 def load_brush(name_or_path: str, data: Path, home: Path) -> Brush:
@@ -140,50 +163,3 @@ def tint_shape(img: Image.Image, color: tuple[int, int, int]) -> Image.Image:
     out = blended.convert("RGBA")
     out.putalpha(alpha)
     return out
-
-
-def stroke(canvas: Image.Image, brush: Brush, points: list[tuple[float, float]],
-           color: tuple[int, int, int], size: int, opacity: float = 1.0,
-           spacing: float | None = None, seed: int = 0) -> int:
-    """Draw a stroke along a path. Returns how many brush impressions were placed."""
-    if len(points) < 1:
-        return 0
-    rng = random.Random(seed or 1234)
-    native_h = brush.frame_size[1]
-    step = spacing if spacing is not None else (
-        brush.spacing * (size / native_h) if brush.spacing else max(1.0, size / 4.0)
-    )
-    step = max(1.0, float(step))
-    placed = 0
-    frame_index = 0
-
-    def place(x: float, y: float, angle: float | None) -> None:
-        nonlocal placed, frame_index
-        shape = brush.shape(frame_index if not brush.random_frames else rng.randrange(brush.frames), angle)
-        if brush.chaotic:
-            shape = brush.shape(0, rng.uniform(0, 2 * math.pi))
-        scale = size / max(1, shape.height)
-        w = max(1, round(shape.width * scale))
-        h = max(1, round(shape.height * scale))
-        img = tint_shape(shape, color).resize((w, h), Image.LANCZOS)
-        if opacity < 1.0:
-            a = img.getchannel("A").point(lambda v: int(v * opacity))
-            img.putalpha(a)
-        canvas.paste(img, (round(x - w / 2), round(y - h / 2)), img)
-        placed += 1
-        frame_index += 1
-
-    if len(points) == 1:
-        place(points[0][0], points[0][1], None)
-        return placed
-
-    for (x0, y0), (x1, y1) in zip(points, points[1:]):
-        seg = math.hypot(x1 - x0, y1 - y0)
-        if seg == 0:
-            continue
-        angle = math.atan2(y1 - y0, x1 - x0)
-        n = max(1, int(seg // step))
-        for i in range(n + 1):
-            t = i / n
-            place(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, angle)
-    return placed

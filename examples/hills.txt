@@ -1,0 +1,38 @@
+# Third worked example: a painted hillside, built the way a hand would build it. Broad
+# impasto bands for the sky and each hill, spray for the grass, Tux Paint's own stamps
+# for the trees and birds, and one effect over the whole picture at the end.
+size 900x600
+palette sky1=#bcd3e6 sky2=#dbe7ef cloud=#f4f7f8 far=#9fb682 mid=#7d9c58 near=#5b7f42
+palette deep=#3d5c30 sun=#f7e08a ink=#2b2a28
+
+background #f4f1e8
+
+# Sky: broad bands, each one a drag of a thick brush. They overlap, so no paper shows.
+stroke brush=impasto color=sky1 width=140 opacity=0.8 points="10,40 300,26 600,46 890,30"
+stroke brush=impasto color=sky1 width=140 opacity=0.75 points="10,105 300,92 600,112 890,96"
+stroke brush=impasto color=sky2 width=130 opacity=0.7 points="10,170 300,158 600,176 890,162"
+stroke brush=fluff color=cloud width=80 opacity=0.5 spacing=12 points="120,80 280,66 440,80"
+stroke brush=fluff color=cloud width=60 opacity=0.45 spacing=12 points="560,120 680,108 800,120"
+stroke brush=fluff color=sun width=90 opacity=0.55 spacing=10 points="790,70 820,64"
+
+# Three hills, each a band of thick paint laid along its own ridge.
+stroke brush=impasto color=far width=130 opacity=0.85 points="-40,300 200,250 460,265 700,300 940,270"
+stroke brush=impasto color=mid width=130 opacity=0.85 points="-40,370 200,320 480,335 740,375 940,340"
+stroke brush=impasto color=near width=140 opacity=0.85 points="-40,450 220,395 520,415 780,455 940,420"
+stroke brush=impasto color=deep width=150 opacity=0.85 points="-40,540 220,485 540,505 800,545 940,510"
+stroke brush=impasto color=deep width=150 opacity=0.9 points="-40,610 240,575 560,595 820,615 940,590"
+
+# Grass: rough spray strokes along the ridges, darker where the land folds.
+stroke brush=spray color=near width=50 opacity=0.7 spacing=9 points="20,420 200,390 400,405 600,430"
+stroke brush=spray color=deep width=50 opacity=0.7 spacing=9 points="40,500 260,470 500,485 760,510"
+stroke brush=spray color=deep width=44 opacity=0.6 spacing=9 points="120,570 360,545 620,560 880,580"
+
+# Trees on the far ridge, and two birds over the valley.
+stamp name=plants/trees/tree336 x=170 y=300 scale=0.35
+stamp name=plants/trees/tree336 x=640 y=310 scale=0.3
+stamp name=plants/trees/tree336 x=760 y=330 scale=0.24
+stamp name=animals/birds/blackbird x=430 y=150 scale=0.12
+stamp name=animals/birds/blackbird x=490 y=175 scale=0.09
+
+# One effect over everything, so it leaves no seam: a light blur to settle the marks.
+effect name=blur radius=1

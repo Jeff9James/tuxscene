@@ -241,6 +241,7 @@ def main(argv: list[str] | None = None) -> int:
                 for r in rows:
                     opts = ", ".join(f"{k} ({v})" for k, v in r["options"].items()) or "no options"
                     print(f"{r['name']:<14} {opts}")
+                    print(f"{'':<14} {r['source']}")
                 print(f"\n{len(rows)} effects")
             return 0
 

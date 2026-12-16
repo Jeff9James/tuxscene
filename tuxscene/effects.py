@@ -110,23 +110,102 @@ def posterize(img: Image.Image, spec: dict, background) -> Image.Image:
     return ImageOps.posterize(img.convert("RGB"), bits)
 
 
+# Tux Paint's Halftone, from magic/src/halftone.c (halftone_line_callback, line 292).
+# A CMYK dot screen: each cell of the grid is painted from the average colour under it,
+# so the picture keeps its tone and its colour instead of collapsing to a black screen
+# on white. The four channel angles and colours are Tux Paint's own tables.
+_CHAN_COLORS = ((0, 255, 255),    # cyan
+                (255, 0, 255),    # magenta
+                (255, 255, 0),    # yellow
+                (0, 0, 0))        # black
+_CHAN_ANGLES = (75, 15, 90, 45)
+_OFFSET_RADIUS = 2
+
+
+def _rgb2cmyk(r: float, g: float, b: float) -> tuple[float, float, float, float]:
+    if r == 0 and g == 0 and b == 0:
+        return 0.0, 0.0, 0.0, 1.0
+    c = 1.0 - r / 255.0
+    m = 1.0 - g / 255.0
+    y = 1.0 - b / 255.0
+    least = min(c, m, y)
+    return ((c - least) / (1.0 - least), (m - least) / (1.0 - least),
+            (y - least) / (1.0 - least), least)
+
+
+def _in_circle(x: int, y: int, radius: int) -> bool:
+    """Tux Paint's in_circle_rad() (tuxpaint.c:21264)."""
+    if abs(x) > radius or abs(y) > radius:
+        return False
+    return (x * x) + (y * y) - (radius * radius) < 0
+
+
+_HALFTONE_CACHE: dict = {}
+
+
+def _halftone_geometry(grid: int):
+    """Per-channel dot positions for one grid size, worked out once.
+
+    Tux Paint tests coverage at (xxx, yyy) and paints at ((half + ox) % grid, ...),
+    so each channel's dot is the same disc, offset by its screen angle.
+    """
+    if grid in _HALFTONE_CACHE:
+        return _HALFTONE_CACHE[grid]
+    half = grid // 2
+    span = half + 1
+    xxx, yyy = np.meshgrid(np.arange(-span, span), np.arange(-span, span))
+    channels = []
+    for channel in range(4):
+        angle = math.radians(_CHAN_ANGLES[channel])
+        ox = int(round(math.cos(angle) * _OFFSET_RADIUS))
+        oy = int(round(math.sin(angle) * _OFFSET_RADIUS))
+        sqx = (half + xxx + ox) % grid
+        sqy = (half + yyy + oy) % grid
+        masks = {}
+        for radius in range(0, grid * 2 + 1):
+            inside = ((np.abs(xxx) <= radius) & (np.abs(yyy) <= radius)
+                      & ((xxx * xxx + yyy * yyy) - radius * radius < 0))
+            masks[radius] = (sqy[inside], sqx[inside])
+        dot = tuple((c * 2) & 0xFF for c in _CHAN_COLORS[channel])
+        channels.append((masks, np.array(dot, dtype=np.uint8)))
+    _HALFTONE_CACHE[grid] = (half, channels)
+    return _HALFTONE_CACHE[grid]
+
+
 def halftone(img: Image.Image, spec: dict, background) -> Image.Image:
-    """Dot screen: one dot per cell, sized by how dark that cell is."""
-    p = _params(spec, {"size": 6, "color": (0, 0, 0)})
-    size = max(2, int(p["size"]))
-    grey = img.convert("L")
-    out = Image.new("RGB", img.size, (255, 255, 255))
-    draw = ImageDraw.Draw(out)
-    for cy in range(0, grey.height, size):
-        for cx in range(0, grey.width, size):
-            cell = grey.crop((cx, cy, min(cx + size, grey.width), min(cy + size, grey.height)))
-            mean = sum(cell.getdata()) / max(1, cell.width * cell.height)
-            radius = (1 - mean / 255) * (size / 2)
-            if radius > 0.2:
-                draw.ellipse([cx + size / 2 - radius, cy + size / 2 - radius,
-                              cx + size / 2 + radius, cy + size / 2 + radius],
-                             fill=tuple(p["color"]))
-    return out
+    """Tux Paint's Halftone, ported. `size` is the screen's cell size (Tux Paint's is 16)."""
+    p = _params(spec, {"size": 16})
+    grid = max(4, int(p["size"]))
+    half, channels = _halftone_geometry(grid)
+    source = np.asarray(img.convert("RGB"), dtype=np.uint8)
+    out = source.copy()
+    h, w = source.shape[:2]
+
+    for cy in range(half, h + half, grid):
+        for cx in range(half, w + half, grid):
+            # Average the cell from the picture as it was before the effect.
+            x0, x1 = max(0, cx - half), min(w, cx + half)
+            y0, y1 = max(0, cy - half), min(h, cy + half)
+            if x0 >= x1 or y0 >= y1:
+                continue
+            cell = source[y0:y1, x0:x1].reshape(-1, 3).mean(axis=0)
+            cmyk = _rgb2cmyk(float(cell[0]), float(cell[1]), float(cell[2]))
+
+            square = np.full((grid, grid, 3), 255, dtype=np.uint8)
+            for channel, (masks, dot) in enumerate(channels):
+                radius = int(cmyk[channel] * grid)
+                if radius <= 0:
+                    continue
+                ys, xs = masks[radius]
+                square[ys, xs] = np.minimum(square[ys, xs], dot)
+
+            tx0, ty0 = cx - half, cy - half
+            vx0, vy0 = max(0, tx0), max(0, ty0)
+            vx1, vy1 = min(w, tx0 + grid), min(h, ty0 + grid)
+            if vx0 >= vx1 or vy0 >= vy1:
+                continue
+            out[vy0:vy1, vx0:vx1] = square[vy0 - ty0:vy1 - ty0, vx0 - tx0:vx1 - tx0]
+    return Image.fromarray(out, "RGB")
 
 
 def mirror(img: Image.Image, spec: dict, background) -> Image.Image:
@@ -189,7 +268,7 @@ EFFECTS = {
     "lighten": (lighten, {"amount": "brightness factor, default 1.3"}),
     "darken": (darken, {"amount": "brightness factor, default 0.7"}),
     "posterize": (posterize, {"bits": "1 to 8, default 3"}),
-    "halftone": (halftone, {"size": "cell size in pixels, default 6", "color": "dot colour"}),
+    "halftone": (halftone, {"size": "cell size in pixels, default 16 (Tux Paint's)"}),
     "mirror": (mirror, {}),
     "flip": (flip, {}),
     "invert": (invert, {}),
@@ -200,6 +279,10 @@ EFFECTS = {
 
 # Options whose value is a colour rather than a number.
 COLOR_PARAMS = {"color"}
+
+# halftone is a port of Tux Paint's own magic tool. The rest are PIL implementations of
+# the operation each tool names, in the same spirit but not the same pixels.
+PORTED = {"halftone"}
 
 
 def apply_effect(canvas: Image.Image, name: str, spec: dict,
@@ -234,4 +317,7 @@ def validate_effect(name: str, options: dict) -> None:
 
 
 def describe_effects() -> list[dict]:
-    return [{"name": n, "options": opts} for n, (_, opts) in sorted(EFFECTS.items())]
+    return [{"name": n, "options": opts,
+             "source": "port of Tux Paint's magic tool" if n in PORTED
+                       else "approximation (same operation, not the same pixels)"}
+            for n, (_, opts) in sorted(EFFECTS.items())]

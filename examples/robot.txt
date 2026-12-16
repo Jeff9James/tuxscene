@@ -1,22 +1,29 @@
 # Second worked example. Order matters: later commands draw over earlier ones.
+# A rotating brush, a spaced-out shaped brush, a stamp, two text lines, and Tux Paint's
+# Halftone magic tool ported and run over the ground.
 size 900x600
-palette paper=#f4f1e8 ink=#23212b rust=#c1440e sky=#7fa8c9
+palette paper=#f4f1e8 ink=#23212b stone=#b3ada2 sky=#7fa8c9 sea=#2b4a63
 
 background paper
 
-# sky band and a rust ground
-shape kind=rect box="0,0 900,380" color=sky filled=on
-shape kind=rect box="0,380 900,600" color=rust filled=on
+# Sky: overlapping thick passes, the same way the sunset is built.
+stroke brush=impasto color=sky width=140 opacity=0.8 points="10,50 300,36 600,54 890,40"
+stroke brush=impasto color=sky width=140 opacity=0.75 points="10,120 300,106 600,124 890,110"
+stroke brush=impasto color=sky width=140 opacity=0.7 points="10,190 300,176 600,194 890,180"
+stroke brush=impasto color=sky width=140 opacity=0.65 points="10,260 300,246 600,264 890,250"
+stroke brush=impasto color=sea width=130 opacity=0.6 points="10,325 300,311 600,329 890,315"
 
-# halftone the ground before anything is drawn on it
-effect name=halftone size=8 region="0,380,900,220"
+# The ground, then Halftone over it: the port of Tux Paint's CMYK dot screen, which
+# keeps the ground's own tone and colour instead of replacing it with a black screen.
+shape kind=rect box="0,380 900,600" color=stone filled=on
+effect name=halftone size=16 region="0,380,900,220"
 
-# rotating brush: arrow ships with `rotate` in its .dat, so it follows the curve
-stroke brush=arrow color=ink width=30 points="80,320 240,280 400,315 560,275 700,310 840,285"
+# A rotating brush: `arrow` ships with `rotate` in its .dat, so it turns to follow the
+# stroke, and its spacing=60 means the arrows sit well apart.
+stroke brush=arrow color=ink width=34 points="80,330 240,290 400,325 560,285 700,320 840,295"
 
-# a shaped brush from Tux Paint's own set, spaced out so each impression shows
+# A shaped brush from Tux Paint's own set, spaced out so each impression shows.
 stroke brush=flower_5 color=ink width=36 spacing=34 points="100,120 200,90 300,120 400,90 500,120"
 
 stamp name=symbols/shapes/star x=700 y=150 scale=2.2
 text text="tuxscene\nsecond example" x=80 y=170 size=54 font=FreeSans color=ink
-effect name=noise amount=0.05 seed=7 region="0,380,900,220"

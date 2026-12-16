@@ -111,9 +111,92 @@ def test_shapes_and_background_pixels():
 
 
 def test_stroke_uses_the_named_colour():
+    # The default brush is soft, so its centre is the drawing colour built up over
+    # several impressions rather than one flat pixel of it.
     im = _render('size 200x100\nbackground #ffffff\n'
                  'stroke color=#00ff00 width=20 points="20,50 180,50"\n')
-    assert im.getpixel((100, 50)) == (0, 255, 0)
+    r, g, b = im.getpixel((100, 50))
+    assert g > 230 and r < 40 and b < 40, (r, g, b)
+
+
+def test_a_stroke_builds_up_density_where_impressions_overlap():
+    """A semi-transparent brush must accumulate: one pass is lighter than three."""
+    if not _need_data():
+        return
+    one = _render('size 200x120\nbackground #ffffff\n'
+                  'stroke brush=aa_round_seethru_10 color=#000000 width=40 '
+                  'points="20,60 180,60"\n')
+    three = _render('size 200x120\nbackground #ffffff\n'
+                    'stroke brush=aa_round_seethru_10 color=#000000 width=40 '
+                    'points="20,60 180,60"\n'
+                    'stroke brush=aa_round_seethru_10 color=#000000 width=40 '
+                    'points="20,60 180,60"\n'
+                    'stroke brush=aa_round_seethru_10 color=#000000 width=40 '
+                    'points="20,60 180,60"\n')
+    assert three.getpixel((100, 60))[0] < one.getpixel((100, 60))[0] - 40, (
+        one.getpixel((100, 60)), three.getpixel((100, 60)))
+
+
+def test_a_shape_outline_is_drawn_with_the_brush_not_a_vector_line():
+    """An unfilled shape's edge must be brush impressions, so a textured brush shows."""
+    if not _need_data():
+        return
+    plain = _render('size 240x160\nbackground #ffffff\n'
+                    'shape kind=rect box="40,30 200,130" color=#000000 filled=off\n')
+    textured = _render('size 240x160\nbackground #ffffff\n'
+                       'shape kind=rect box="40,30 200,130" color=#000000 filled=off '
+                       'brush=spray width=26\n')
+    inside = plain.getpixel((120, 80))
+    assert inside == (255, 255, 255), inside
+    edge = [plain.getpixel((x, 30)) for x in range(40, 200)]
+    assert any(px[0] < 100 for px in edge), "the outline drew nothing"
+    # A spray brush scatters, so its edge is broken up rather than a clean run.
+    textured_edge = [textured.getpixel((x, 30))[0] for x in range(60, 180)]
+    assert len(set(textured_edge)) > 20, len(set(textured_edge))
+
+
+def test_a_filled_shape_is_filled_from_the_rim_inwards():
+    """do_shape's radius fill: the interior is painted, and it reaches the outline."""
+    im = _render('size 240x160\nbackground #ffffff\n'
+                 'shape kind=ellipse box="40,20 200,140" color=#cc2222 filled=on\n')
+    assert im.getpixel((120, 80)) == (204, 34, 34)
+    assert im.getpixel((120, 24)) == (204, 34, 34), "the fill did not reach the top rim"
+    assert im.getpixel((20, 80)) == (255, 255, 255), "the fill escaped the shape"
+
+
+def test_the_solid_fill_shortcut_matches_the_ring_loop():
+    """The one-pass fill is only used for an opaque brush, and must match the rings."""
+    import numpy as np
+    from tuxscene import engine
+
+    text = ('size 200x160\nbackground #ffffff\n'
+            'shape kind=ellipse box="40,30 160,130" color=#cc2222 filled=on\n')
+    fast = _render(text)
+    original = engine.Pen.solid
+    engine.Pen.solid = property(lambda self: False)
+    try:
+        rings = _render(text)
+    finally:
+        engine.Pen.solid = original
+    diff = np.abs(np.asarray(fast).astype(int) - np.asarray(rings).astype(int))
+    # The ring loop's integer rounding leaves the odd pixel on the rim a shade different.
+    differing = int((diff.max(axis=2) > 8).sum())
+    assert differing < 60, differing
+    assert diff.mean() < 0.1, diff.mean()
+
+
+def test_halftone_is_the_cmyk_screen_not_a_black_dot_screen():
+    """Tux Paint's Halftone paints the CMYK channel dots, so colour survives."""
+    im = _render('size 160x160\nbackground #8c8c8c\n'
+                 'effect name=halftone size=16\n')
+    colours = {im.getpixel((x, y)) for x in range(0, 160, 3) for y in range(0, 160, 3)}
+    assert any(c[0] > 240 and c[1] > 240 and c[2] > 240 for c in colours), "no paper"
+    assert any(c == (0, 0, 0) for c in colours), "a neutral grey should print black dots"
+    warm = _render('size 160x160\nbackground #d9a06a\n'
+                   'effect name=halftone size=16\n')
+    warm_colours = {warm.getpixel((x, y)) for x in range(0, 160, 3) for y in range(0, 160, 3)}
+    assert any(c[2] < 80 and c[0] > 200 for c in warm_colours), \
+        "a warm colour should print yellow/magenta dots, not black ones"
 
 
 def test_greyscale_brush_is_tinted_not_drawn_black():

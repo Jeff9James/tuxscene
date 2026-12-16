@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tuxscene"
-version = "0.1.0"
+version = "0.2.0"
 description = "Write Tux Paint pictures and Tux Paint assets from plain text, without launching Tux Paint"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = { text = "GPL-2.0-or-later" }
 dependencies = ["pillow>=9.0", "numpy>=1.21"]
 
 [project.scripts]

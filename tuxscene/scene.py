@@ -25,7 +25,8 @@ COMMANDS = {
     "text": {"required": ["text"], "optional": ["x", "y", "size", "font", "color",
                                                 "bold", "italic"]},
     "fill": {"required": ["color"], "optional": ["x", "y"]},
-    "shape": {"required": ["kind", "box"], "optional": ["color", "filled", "width"]},
+    "shape": {"required": ["kind", "box"], "optional": ["color", "filled", "width",
+                                                         "brush", "opacity", "spacing"]},
     "effect": {"required": ["name"], "optional": ["region", "*"]},
 }
 
@@ -323,7 +324,9 @@ def _build(cmd: str, args: dict, scene: Scene, line: int, source: str):
             "points": parse_points(args["points"], line, source),
             "brush": args.get("brush"),
             "color": scene.color(args.get("color", "#000000"), line, source),
-            "width": parse_number(args.get("width", 12), "width", line, source, minimum=1, maximum=MAX_SIDE),
+            # Omitted means the brush draws at its own size, which is what Tux Paint does.
+            "width": (parse_number(args["width"], "width", line, source, minimum=1,
+                                   maximum=MAX_SIDE) if "width" in args else None),
             "opacity": parse_number(args.get("opacity", 1.0), "opacity", line, source, minimum=0, maximum=1),
             "spacing": (parse_number(args["spacing"], "spacing", line, source, minimum=1)
                         if "spacing" in args else None),
@@ -381,7 +384,16 @@ def _build(cmd: str, args: dict, scene: Scene, line: int, source: str):
             "box": parse_box(args["box"], line, source),
             "color": scene.color(args.get("color", "#000000"), line, source),
             "filled": parse_bool(args["filled"], "filled", line, source) if "filled" in args else True,
-            "width": parse_number(args.get("width", 4), "width", line, source, minimum=1),
+            # Tux Paint's Shape tool draws with one fixed small brush and has no width,
+            # brush or opacity control; these are tuxscene's own, and leaving them out
+            # gives exactly what the application would draw.
+            "width": (parse_number(args["width"], "width", line, source, minimum=1)
+                      if "width" in args else None),
+            "brush": args.get("brush"),
+            "opacity": parse_number(args.get("opacity", 1.0), "opacity", line, source,
+                                    minimum=0, maximum=1),
+            "spacing": (parse_number(args["spacing"], "spacing", line, source, minimum=1)
+                        if "spacing" in args else None),
         }
         if kind == "polygon":
             pts = parse_points(args["box"], line, source)
