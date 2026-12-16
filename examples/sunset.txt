@@ -1,0 +1,11 @@
+# Sunset over water: shapes, a brush stroke, a stamp, text, and one effect.
+size 800x500
+palette sky=#f6b352 sun=#e8552d ink=#1b1b1f water=#27405e
+
+background #fdf6e3
+shape kind=rect box="0,300 800,500" color=water filled=on
+shape kind=ellipse box="300,120 500,320" color=sun filled=on
+stroke brush=aa_round_24 color=ink width=10 points="60,420 200,400 340,430 520,405 760,425"
+stamp name=blackcat x=650 y=360 scale=1.4
+text text="tuxscene" x=40 y=40 size=64 font=FreeSansBold color=ink
+effect name=blur radius=2 region="0,280,800,40"
